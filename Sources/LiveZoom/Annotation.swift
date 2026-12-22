@@ -20,6 +20,8 @@ final class Annotation {
     private var points: [CGPoint] = []
     private var lines: [CAShapeLayer] = []
     private var head: CAShapeLayer?
+    /// Samples were added since the path was last built.
+    private var needsPath = false
 
     /// A freehand stroke, extended with `extend(to:straight:)`.
     init(strokeFrom start: CGPoint, look: InkLook, zoom: CGFloat) {
@@ -37,6 +39,8 @@ final class Annotation {
         updatePath()
     }
 
+    /// Takes a sample; the line shows it after the next `updatePathIfNeeded()`. A mouse can report many times per
+    /// frame, and rebuilding the whole path for each would hold up the main thread.
     func extend(to p: CGPoint, straight: Bool) {
         if straight {
             points = [points[0], p]
@@ -45,7 +49,11 @@ final class Annotation {
         } else {
             return
         }
-        updatePath()
+        needsPath = true
+    }
+
+    func updatePathIfNeeded() {
+        if needsPath { updatePath() }
     }
 
     /// A highlight on `line`, the bounds of a line of text; `display` is the size of the content, which the
@@ -111,7 +119,8 @@ final class Annotation {
     }
 
     private func updatePath() {
-        let path = Self.smoothPath(points)
+        needsPath = false
+        let path = Self.smoothPath(InkPath.smooth(points, unit: unit))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for line in lines { line.path = path }
@@ -178,7 +187,7 @@ final class Annotation {
         for shape in shapes { shape.add(animation, forKey: "drawOn") }
     }
 
-    /// Quadratic curves through the midpoints, so mouse samples read as a smooth pen line.
+    /// Quadratic curves through the midpoints, so the line has no corners between points.
     private static func smoothPath(_ points: [CGPoint]) -> CGPath {
         let path = CGMutablePath()
         guard let first = points.first else { return path }

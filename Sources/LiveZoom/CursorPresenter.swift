@@ -164,6 +164,8 @@ final class CursorPresenter: NSObject {
 
     func zoomFrame(now: CFTimeInterval, dt: Double, mouse: NSPoint? = nil, mapping: ZoomMapping?) {
         zoomMapping = mapping
+        // Once per frame, together with the cursor, so the line and the pen move as one.
+        if strokeInProgress { annotations.last?.updatePathIfNeeded() }
         frame(now: now, dt: dt, sampledMouse: mouse)
     }
 
@@ -194,6 +196,7 @@ final class CursorPresenter: NSObject {
     }
 
     func endStroke() {
+        if strokeInProgress { annotations.last?.updatePathIfNeeded() }
         strokeInProgress = false
     }
 
