@@ -109,3 +109,81 @@ public enum ArrowHead {
         return (barb(1), barb(-1))
     }
 }
+
+/// Turns the raw mouse samples of a freehand stroke into an even, smooth line.
+///
+/// Mice (Bluetooth ones above all) report in bursts: a few samples close together, then a gap of 20 ms or so. Zoom
+/// magnifies those gaps, and a curve drawn straight from the samples bends at every burst and runs flat in between.
+public enum InkPath {
+    /// - Parameter unit: Content points per screen point, so the smoothing looks the same at any zoom.
+    /// - Returns: Closely spaced points along the line. It starts and ends exactly at the first and last sample, so
+    ///   the ink never trails the pen.
+    public static func smooth(_ samples: [CGPoint], unit: CGFloat) -> [CGPoint] {
+        let knots = thinned(samples, spacing: 18 * unit)
+        guard knots.count > 2 else { return knots }
+        return blurred(curve(through: knots, spacing: 2 * unit), radius: 10)
+    }
+
+    /// Drops samples too close to the one before to give a reliable direction; always keeps the first and last.
+    private static func thinned(_ samples: [CGPoint], spacing: CGFloat) -> [CGPoint] {
+        guard samples.count > 2, let last = samples.last else { return samples }
+        var kept = [samples[0]]
+        for p in samples.dropFirst() where distance(p, kept[kept.count - 1]) >= spacing { kept.append(p) }
+        if kept[kept.count - 1] != last {
+            if kept.count > 1 { kept.removeLast() }
+            kept.append(last)
+        }
+        return kept
+    }
+
+    /// Centripetal Catmull-Rom through `knots`: unlike the uniform kind it does not overshoot or loop when the
+    /// distances between them differ a lot.
+    private static func curve(through knots: [CGPoint], spacing: CGFloat) -> [CGPoint] {
+        var result = [knots[0]]
+        for i in 0..<(knots.count - 1) {
+            let p1 = knots[i], p2 = knots[i + 1]
+            // Past either end, mirror the neighbour.
+            let p0 = i > 0 ? knots[i - 1] : CGPoint(x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y)
+            let p3 = i + 2 < knots.count ? knots[i + 2] : CGPoint(x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y)
+            let length = distance(p1, p2)
+            guard length > 0 else { continue }
+            let d1 = max(distance(p0, p1).squareRoot(), 1e-6)
+            let d2 = length.squareRoot()
+            let d3 = max(distance(p2, p3).squareRoot(), 1e-6)
+            func tangents(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) -> (CGFloat, CGFloat) {
+                (d2 * ((b - a) / d1 - (c - a) / (d1 + d2) + (c - b) / d2),
+                 d2 * ((c - b) / d2 - (d - b) / (d2 + d3) + (d - c) / d3))
+            }
+            let (x1, x2) = tangents(p0.x, p1.x, p2.x, p3.x)
+            let (y1, y2) = tangents(p0.y, p1.y, p2.y, p3.y)
+            let steps = max(Int((length / spacing).rounded(.up)), 1)
+            for step in 1..<steps {
+                let t = CGFloat(step) / CGFloat(steps), t2 = t * t, t3 = t2 * t
+                let h1 = 2 * t3 - 3 * t2 + 1, h2 = t3 - 2 * t2 + t, h3 = -2 * t3 + 3 * t2, h4 = t3 - t2
+                result.append(CGPoint(x: h1 * p1.x + h2 * x1 + h3 * p2.x + h4 * x2,
+                                      y: h1 * p1.y + h2 * y1 + h3 * p2.y + h4 * y2))
+            }
+            result.append(p2)
+        }
+        return result
+    }
+
+    /// Evens out hand and sensor jitter with a small bell-shaped average that narrows to nothing at the ends.
+    private static func blurred(_ points: [CGPoint], radius: Int) -> [CGPoint] {
+        points.indices.map { i in
+            let reach = min(radius, i, points.count - 1 - i)
+            guard reach > 0 else { return points[i] }
+            var x: CGFloat = 0, y: CGFloat = 0, total: CGFloat = 0
+            for offset in -reach...reach {
+                let r = CGFloat(offset) / CGFloat(reach + 1)
+                let weight = (1 - r * r) * (1 - r * r)
+                x += points[i + offset].x * weight
+                y += points[i + offset].y * weight
+                total += weight
+            }
+            return CGPoint(x: x / total, y: y / total)
+        }
+    }
+
+    private static func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
+}

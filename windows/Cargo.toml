@@ -1,6 +1,6 @@
 [package]
 name = "livezoom-windows"
-version = "0.5.1"
+version = "0.5.2"
 edition = "2021"
 description = "LiveZoom for Windows — real-time screen zoom, annotations, custom cursor, and text-line highlighting"
 license = "MIT"

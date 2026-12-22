@@ -73,4 +73,61 @@ final class AnnotationTests: XCTestCase {
         XCTAssertNil(ArrowHead.barbs(for: [CGPoint(x: 5, y: 5)], length: 20))
         XCTAssertNil(ArrowHead.barbs(for: [CGPoint(x: 5, y: 5), CGPoint(x: 6, y: 5)], length: 20))
     }
+
+    // MARK: - Smoothing strokes
+
+    /// A quickly drawn ellipse as a Bluetooth mouse reports it: pairs of samples close together, then a gap, on a
+    /// grid of whole points. At 3x zoom.
+    private let unit: CGFloat = 1.0 / 3
+    private func burstyEllipse() -> [CGPoint] {
+        stride(from: 0.0, to: 5.5, by: 0.22).flatMap { [$0, $0 + 0.03] }.map {
+            CGPoint(x: (300 + 120 * cos($0)).rounded(), y: (300 + 80 * sin($0)).rounded())
+        }
+    }
+
+    /// The sharpest turn within any 12 screen points along a line, in radians.
+    private func sharpestTurn(_ points: [CGPoint]) -> CGFloat {
+        let window = 12 * unit
+        func heading(_ i: Int) -> CGFloat { atan2(points[i + 1].y - points[i].y, points[i + 1].x - points[i].x) }
+        var sharpest: CGFloat = 0
+        for i in 0..<(points.count - 1) {
+            var covered: CGFloat = 0
+            var j = i + 1
+            while j < points.count - 1, covered < window {
+                sharpest = max(sharpest, abs(remainder(heading(j) - heading(i), 2 * .pi)))
+                covered += hypot(points[j + 1].x - points[j].x, points[j + 1].y - points[j].y)
+                j += 1
+            }
+        }
+        return sharpest
+    }
+
+    func testBurstySamplesMakeARoundLine() {
+        let samples = burstyEllipse()
+        let line = InkPath.smooth(samples, unit: unit)
+        // The ellipse itself turns 0.075 at most; drawn without smoothing these samples turn 0.35.
+        XCTAssertLessThan(sharpestTurn(line), 0.2)
+        // Still the shape that was drawn: within a point of the ellipse.
+        for p in line {
+            let nearest = stride(from: 0.0, to: 2 * Double.pi, by: 0.002)
+                .map { hypot(p.x - 300 - 120 * cos($0), p.y - 300 - 80 * sin($0)) }.min()!
+            XCTAssertLessThan(nearest, 1)
+        }
+    }
+
+    func testSmoothLineReachesThePenAtEverySample() {
+        let samples = burstyEllipse()
+        for n in 1...samples.count {
+            let line = InkPath.smooth(Array(samples.prefix(n)), unit: unit)
+            XCTAssertEqual(line.first, samples[0])
+            XCTAssertEqual(line.last, samples[n - 1])
+        }
+    }
+
+    func testStraightLineAndRepeatedPointsStayFinite() {
+        let ends = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 50)]
+        XCTAssertEqual(InkPath.smooth(ends, unit: unit), ends)
+        let back = InkPath.smooth([CGPoint(x: 0, y: 0), CGPoint(x: 9, y: 0), CGPoint(x: 9, y: 0), CGPoint(x: 0, y: 0)], unit: unit)
+        XCTAssertTrue(back.allSatisfy { $0.x.isFinite && $0.y.isFinite })
+    }
 }
