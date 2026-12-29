@@ -360,7 +360,7 @@ function mapCodeToVk(code) {
     const d = code.slice(5);
     return { vk: d.charCodeAt(0), label: d };
   }
-  if (/^F([1-9]|1[0-2])$/.test(code)) {
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) {
     const n = parseInt(code.slice(1), 10);
     return { vk: 0x6F + n, label: 'F' + n };
   }
